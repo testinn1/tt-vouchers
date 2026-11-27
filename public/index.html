@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket Tailor → Tevalis vouchers</title>
+<style>
+  :root { --ink:#1d1f24; --muted:#6b7079; --line:#e3e5e8; --bg:#f7f7f5; --ok:#1f7a4d; --warn:#a15c00; --bad:#b42318; --accent:#2b4c7e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:18px 24px; background:#fff; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; flex:1; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  main { padding:20px 24px; display:grid; gap:20px; max-width:1200px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .banner { padding:10px 14px; border-radius:6px; font-weight:600; }
+  .banner.dry { background:#fff4e0; color:var(--warn); }
+  .banner.live { background:#e6f4ec; color:var(--ok); }
+  .counts { display:flex; gap:12px; flex-wrap:wrap; margin-top:12px; }
+  .count { border:1px solid var(--line); border-radius:6px; padding:8px 12px; min-width:130px; }
+  .count b { display:block; font-size:18px; }
+  .count span { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; }
+  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  form.grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end; }
+  label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+  input, select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:#fff; }
+  .pill { font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background:#eef0f3; white-space:nowrap; }
+  .pill.CREATED { background:#e6f4ec; color:var(--ok); }
+  .pill.FAILED, .pill.VOID_NEEDS_CANCEL { background:#fde8e6; color:var(--bad); }
+  .pill.DRY_RUN, .pill.PENDING { background:#fff4e0; color:var(--warn); }
+  .muted { color:var(--muted); }
+  .err { color:var(--bad); font-size:12px; max-width:420px; word-break:break-word; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #toast { position:fixed; bottom:20px; right:20px; background:var(--ink); color:#fff; padding:10px 14px; border-radius:6px; display:none; max-width:420px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ticket Tailor → Tevalis vouchers</h1>
+  <span class="muted" id="lastSync"></span>
+  <button class="primary" id="syncBtn">Sync now</button>
+</header>
+<main>
+  <section>
+    <div id="mode" class="banner"></div>
+    <div class="counts" id="counts"></div>
+  </section>
+
+  <section id="attention" hidden>
+    <h2>Needs attention</h2>
+    <table><thead><tr><th>Status</th><th>Barcode</th><th>Guest</th><th>Order</th><th class="num">Value</th><th>Site</th><th>Detail</th><th></th></tr></thead>
+    <tbody id="attentionRows"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Rules — which tickets become vouchers</h2>
+    <form class="grid" id="ruleForm">
+      <label>Event<select name="ttEventId" id="eventSel" required><option value="">Loading events…</option></select></label>
+      <label>Ticket type<select name="ttTicketTypeId" id="typeSel"><option value="">All ticket types</option></select></label>
+      <label>Name (shows on voucher notes)<input name="name" required maxlength="191"></label>
+      <label>Tevalis site ID<input name="tevalisSiteId" type="number" min="1" required></label>
+      <label>Voucher value £<input name="value" type="number" min="0.01" step="0.01" required></label>
+      <label>Expires (blank = never)<input name="expiryDate" type="date"></label>
+      <button class="primary" type="submit">Add rule</button>
+    </form>
+    <table style="margin-top:14px"><thead><tr><th>Name</th><th>Event</th><th>Ticket type</th><th>Site</th><th class="num">Value</th><th>Expires</th><th>On</th><th></th></tr></thead>
+    <tbody id="ruleRows"></tbody></table>
+  </section>
+
+  <section>
+    <div class="row" style="margin-bottom:10px">
+      <h2 style="margin:0;flex:1">Vouchers</h2>
+      <select id="statusFilter">
+        <option value="">All</option><option>CREATED</option><option>DRY_RUN</option><option>PENDING</option>
+        <option>FAILED</option><option>VOID_NEEDS_CANCEL</option><option>CANCELLED</option>
+      </select>
+    </div>
+    <table><thead><tr><th>Status</th><th>Barcode (voucher serial)</th><th>Guest</th><th>Order</th><th class="num">Value</th><th>Site</th><th>Tevalis ID</th><th>Updated</th></tr></thead>
+    <tbody id="linkRows"></tbody></table>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const gbp = (n) => "£" + Number(n || 0).toFixed(2);
+const when = (d) => d ? new Date(d).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : "";
+let events = [];
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 5000); }
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+const LABELS = { CREATED: "Created in Tevalis", DRY_RUN: "Dry run (not sent)", PENDING: "Sending", FAILED: "Failed", VOID_NEEDS_CANCEL: "Voided — cancel in Tevalis", CANCELLED: "Cancelled" };
+
+async function loadStatus() {
+  const s = await api("/api/status");
+  const m = $("mode");
+  m.className = "banner " + (s.dryRun ? "dry" : "live");
+  m.textContent = s.dryRun
+    ? "DRY RUN — tickets are being recorded but nothing is sent to Tevalis. Set DRY_RUN=false on Railway to go live."
+    : `LIVE — new tickets become Tevalis vouchers every ${s.syncIntervalMinutes} min.`;
+  $("counts").innerHTML = Object.keys(LABELS).filter((k) => s.counts[k]).map((k) =>
+    `<div class="count"><b>${s.counts[k].count}</b><span>${LABELS[k]} · ${gbp(s.counts[k].value)}</span></div>`).join("") || '<span class="muted">No tickets recorded yet.</span>';
+  const ls = s.lastSync;
+  $("lastSync").textContent = ls ? `Last sync ${when(ls.finishedAt)} — ${ls.ticketsSeen} tickets seen, ${ls.newTickets} new, ${ls.created} created${ls.errors.length ? ", " + ls.errors.length + " error(s)" : ""}` : "Not synced yet";
+}
+
+async function loadEvents() {
+  try {
+    events = await api("/api/events");
+    $("eventSel").innerHTML = '<option value="">Choose event…</option>' + events.map((e) =>
+      `<option value="${esc(e.id)}">${esc(e.name)}${e.start ? " — " + esc(String(e.start).slice(0,10)) : ""}</option>`).join("");
+  } catch (e) {
+    $("eventSel").innerHTML = '<option value="">Could not load events</option>';
+    toast("Ticket Tailor: " + e.message);
+  }
+}
+$("eventSel").addEventListener("change", () => {
+  const ev = events.find((e) => e.id === $("eventSel").value);
+  $("typeSel").innerHTML = '<option value="">All ticket types</option>' + (ev?.ticketTypes || []).map((t) =>
+    `<option value="${esc(t.id)}">${esc(t.name)}${t.price != null ? " (" + gbp(t.price / 100) + ")" : ""}</option>`).join("");
+  const f = $("ruleForm");
+  if (ev && !f.name.value) f.name.value = ev.name;
+});
+$("typeSel").addEventListener("change", () => {
+  const ev = events.find((e) => e.id === $("eventSel").value);
+  const t = ev?.ticketTypes.find((x) => x.id === $("typeSel").value);
+  const f = $("ruleForm");
+  if (t?.price != null && !f.value.value) f.value.value = (t.price / 100).toFixed(2);
+});
+
+const eventName = (id) => events.find((e) => e.id === id)?.name || id;
+const typeName = (evId, id) => events.find((e) => e.id === evId)?.ticketTypes.find((t) => t.id === id)?.name || id;
+
+async function loadRules() {
+  const rules = await api("/api/rules");
+  $("ruleRows").innerHTML = rules.map((r) => `<tr>
+    <td>${esc(r.name)}</td><td>${esc(eventName(r.ttEventId))}</td>
+    <td>${r.ttTicketTypeId ? esc(typeName(r.ttEventId, r.ttTicketTypeId)) : '<span class="muted">All</span>'}</td>
+    <td>${r.tevalisSiteId}</td><td class="num">${gbp(r.value)}</td>
+    <td>${r.expiryDate ? esc(String(r.expiryDate).slice(0,10)) : '<span class="muted">Never</span>'}</td>
+    <td><input type="checkbox" ${r.enabled ? "checked" : ""} data-toggle="${r.id}"></td>
+    <td><button data-del="${r.id}">Delete</button></td></tr>`).join("") || '<tr><td colspan="8" class="muted">No rules yet — add one above.</td></tr>';
+}
+$("ruleRows").addEventListener("change", async (e) => {
+  const id = e.target.dataset.toggle; if (!id) return;
+  try { await api(`/api/rules/${id}/enabled`, { method: "POST", body: JSON.stringify({ enabled: e.target.checked }) }); } catch (err) { toast(err.message); }
+});
+$("ruleRows").addEventListener("click", async (e) => {
+  const id = e.target.dataset.del; if (!id) return;
+  if (!confirm("Delete this rule?")) return;
+  try { await api(`/api/rules/${id}`, { method: "DELETE" }); loadRules(); } catch (err) { toast(err.message); }
+});
+$("ruleForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  try { await api("/api/rules", { method: "POST", body: JSON.stringify(body) }); e.target.reset(); toast("Rule added — runs on the next sync"); loadRules(); }
+  catch (err) { toast(err.message); }
+});
+
+function linkRow(l, actions) {
+  return `<tr><td><span class="pill ${l.status}">${LABELS[l.status]}</span></td>
+    <td><code>${esc(l.barcode)}</code></td><td>${esc(l.holderName)}</td><td>${esc(l.ttOrderId)}</td>
+    <td class="num">${gbp(l.value)}</td><td>${l.tevalisSiteId}</td>
+    ${actions ? `<td class="err">${esc(l.lastError)}</td><td>${actions}</td>` : `<td>${l.tevalisVoucherId ?? ""}</td><td class="muted">${when(l.updatedAt)}</td>`}</tr>`;
+}
+
+async function loadLinks() {
+  const [all, failed, voided] = await Promise.all([
+    api("/api/links?status=" + encodeURIComponent($("statusFilter").value)),
+    api("/api/links?status=FAILED"),
+    api("/api/links?status=VOID_NEEDS_CANCEL"),
+  ]);
+  $("linkRows").innerHTML = all.map((l) => linkRow(l)).join("") || '<tr><td colspan="8" class="muted">Nothing here.</td></tr>';
+  const att = [...voided, ...failed];
+  $("attention").hidden = att.length === 0;
+  $("attentionRows").innerHTML = att.map((l) => linkRow(l, l.status === "FAILED"
+    ? `<button data-retry="${l.id}">Retry</button>` : `<button data-cancelled="${l.id}">Done in Tevalis</button>`)).join("");
+}
+$("statusFilter").addEventListener("change", loadLinks);
+$("attentionRows").addEventListener("click", async (e) => {
+  const { retry, cancelled } = e.target.dataset;
+  try {
+    if (retry) { const r = await api(`/api/links/${retry}/retry`, { method: "POST" }); toast("Retry: " + r.outcome); }
+    if (cancelled) await api(`/api/links/${cancelled}/cancelled`, { method: "POST" });
+    refresh();
+  } catch (err) { toast(err.message); }
+});
+
+$("syncBtn").addEventListener("click", async () => {
+  const b = $("syncBtn"); b.disabled = true; b.textContent = "Syncing…";
+  try { const r = await api("/api/sync", { method: "POST" }); toast(r.errors.length ? r.errors.join(" · ") : `Done — ${r.newTickets} new, ${r.created} created`); }
+  catch (err) { toast(err.message); }
+  b.disabled = false; b.textContent = "Sync now"; refresh();
+});
+
+function refresh() { loadStatus().catch((e) => toast(e.message)); loadLinks().catch((e) => toast(e.message)); }
+loadEvents().then(loadRules);
+refresh();
+setInterval(refresh, 60000);
+</script>
+</body>
+</html>
