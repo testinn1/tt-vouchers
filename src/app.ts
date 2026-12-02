@@ -236,6 +236,20 @@ app.post(
   })
 );
 
+// Sends ONE dry-run voucher to Tevalis, even while DRY_RUN is on, for a till test.
+app.post(
+  "/api/links/:id/send-one",
+  wrap(async (req, res) => {
+    const link = await db.getLink(Number(req.params.id));
+    if (!link || link.status !== "DRY_RUN") return res.status(409).json({ error: "Only a dry-run voucher can be sent this way" });
+    const rule = (await db.listRules(true)).find((r) => r.id === link.ruleId);
+    if (!rule) return res.status(409).json({ error: "Rule is disabled" });
+    logger.info({ linkId: link.id }, "Single test voucher requested");
+    const outcome = await processLink(link, rule);
+    res.json({ outcome, link: await db.getLink(link.id) });
+  })
+);
+
 app.post(
   "/api/sync",
   wrap(async (_req, res) => {

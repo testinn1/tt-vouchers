@@ -81,7 +81,7 @@
         <option>FAILED</option><option>VOID_NEEDS_CANCEL</option><option>CANCELLED</option>
       </select>
     </div>
-    <table><thead><tr><th>Status</th><th>Barcode (voucher serial)</th><th>Guest</th><th>Order</th><th class="num">Value</th><th>Site</th><th>Tevalis ID</th><th>Updated</th></tr></thead>
+    <table><thead><tr><th>Status</th><th>Barcode (voucher serial)</th><th>Guest</th><th>Order</th><th class="num">Value</th><th>Site</th><th>Tevalis ID</th><th>Updated</th><th></th></tr></thead>
     <tbody id="linkRows"></tbody></table>
   </section>
 </main>
@@ -170,7 +170,7 @@ function linkRow(l, actions) {
   return `<tr><td><span class="pill ${l.status}">${LABELS[l.status]}</span></td>
     <td><code>${esc(l.barcode)}</code></td><td>${esc(l.holderName)}</td><td>${esc(l.ttOrderId)}</td>
     <td class="num">${gbp(l.value)}</td><td>${l.tevalisSiteId}</td>
-    ${actions ? `<td class="err">${esc(l.lastError)}</td><td>${actions}</td>` : `<td>${l.tevalisVoucherId ?? ""}</td><td class="muted">${when(l.updatedAt)}</td>`}</tr>`;
+    ${actions ? `<td class="err">${esc(l.lastError)}</td><td>${actions}</td>` : `<td>${l.tevalisVoucherId ?? ""}</td><td class="muted">${when(l.updatedAt)}</td><td>${l.status === "DRY_RUN" ? `<button data-sendone="${l.id}" data-barcode="${esc(l.barcode)}">Send this one</button>` : ""}</td>`}</tr>`;
 }
 
 async function loadLinks() {
@@ -186,6 +186,13 @@ async function loadLinks() {
     ? `<button data-retry="${l.id}">Retry</button>` : `<button data-cancelled="${l.id}">Done in Tevalis</button>`)).join("");
 }
 $("statusFilter").addEventListener("change", loadLinks);
+$("linkRows").addEventListener("click", async (e) => {
+  const id = e.target.dataset.sendone; if (!id) return;
+  if (!confirm(`Create voucher ${e.target.dataset.barcode} in Tevalis now? This is real — it will be redeemable on the till.`)) return;
+  try { const r = await api(`/api/links/${id}/send-one`, { method: "POST" }); toast(r.outcome === "created" ? `Created in Tevalis (ID ${r.link.tevalisVoucherId})` : `Failed: ${r.link?.lastError || r.outcome}`); }
+  catch (err) { toast(err.message); }
+  refresh();
+});
 $("attentionRows").addEventListener("click", async (e) => {
   const { retry, cancelled } = e.target.dataset;
   try {
