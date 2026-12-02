@@ -108,6 +108,10 @@ export async function insertRule(r: Omit<Rule, "id" | "createdAt" | "enabled">):
   return res.insertId;
 }
 
+export async function setRuleExpiry(id: number, expiryDate: Date | null): Promise<void> {
+  await pool.execute(`UPDATE rules SET expiryDate = ? WHERE id = ?`, [expiryDate, id]);
+}
+
 export async function setRuleEnabled(id: number, enabled: boolean): Promise<void> {
   await pool.execute(`UPDATE rules SET enabled = ? WHERE id = ?`, [enabled ? 1 : 0, id]);
 }

@@ -183,6 +183,20 @@ app.post(
   })
 );
 
+// Expiry is read from the rule when each voucher is created, so changing it
+// affects vouchers not yet sent to Tevalis (not ones already created).
+app.post(
+  "/api/rules/:id/expiry",
+  wrap(async (req, res) => {
+    const v = req.body?.expiryDate;
+    if (v != null && v !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) {
+      return res.status(400).json({ error: "expiryDate must be YYYY-MM-DD or empty for never" });
+    }
+    await db.setRuleExpiry(Number(req.params.id), v ? new Date(`${v}T00:00:00Z`) : null);
+    res.json({ ok: true });
+  })
+);
+
 app.delete(
   "/api/rules/:id",
   wrap(async (req, res) => {
