@@ -65,7 +65,7 @@
       <label>Ticket type<select name="ttTicketTypeId" id="typeSel"><option value="">All ticket types</option></select></label>
       <label>Name (shows on voucher notes)<input name="name" required maxlength="191"></label>
       <label>Tevalis site ID<input name="tevalisSiteId" type="number" min="1" required></label>
-      <label>Voucher value £<input name="value" type="number" min="0.01" step="0.01" required></label>
+      <label>Voucher value £ (what it spends, not the ticket price)<input name="value" type="number" min="0.01" step="0.01" required></label>
       <label>Expires (blank = never)<input name="expiryDate" type="date"></label>
       <button class="primary" type="submit">Add rule</button>
     </form>
@@ -134,12 +134,8 @@ $("eventSel").addEventListener("change", () => {
   const f = $("ruleForm");
   if (ev && !f.name.value) f.name.value = ev.name;
 });
-$("typeSel").addEventListener("change", () => {
-  const ev = events.find((e) => e.id === $("eventSel").value);
-  const t = ev?.ticketTypes.find((x) => x.id === $("typeSel").value);
-  const f = $("ruleForm");
-  if (t?.price != null && !f.value.value) f.value.value = (t.price / 100).toFixed(2);
-});
+// The voucher value is deliberately NOT pre-filled from the ticket price:
+// tickets can be sold at a discount (e.g. a £50 voucher sold for £30).
 
 const eventName = (id) => events.find((e) => e.id === id)?.name || id;
 const typeName = (evId, id) => events.find((e) => e.id === evId)?.ticketTypes.find((t) => t.id === id)?.name || id;
