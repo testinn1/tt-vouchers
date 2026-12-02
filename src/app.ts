@@ -7,7 +7,8 @@ import { config } from "./config.js";
 import * as db from "./db.js";
 import { logger } from "./logger.js";
 import { getLastResult, runSync, startScheduler, processLink } from "./sync.js";
-import { listEvents } from "./ticketTailor.js";
+import { listAllIssuedTickets, listEvents } from "./ticketTailor.js";
+import { tevalisGet } from "./tevalis.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -69,6 +70,73 @@ app.get(
         ticketTypes: (e.ticket_types ?? []).map((t) => ({ id: t.id, name: t.name, price: t.price ?? null })),
       }))
     );
+  })
+);
+
+// Read-only look at both systems: ticket counts per event and what Tevalis
+// already holds. Makes GET calls only — never creates anything.
+app.get(
+  "/api/inspect",
+  wrap(async (_req, res) => {
+    const out: Record<string, unknown> = {};
+
+    try {
+      const [events, tickets] = await Promise.all([listEvents(), listAllIssuedTickets()]);
+      const byEvent = new Map<string, Record<string, number>>();
+      for (const t of tickets) {
+        const c = byEvent.get(t.event_id) ?? {};
+        c[t.status] = (c[t.status] ?? 0) + 1;
+        const ci = (t as unknown as { checked_in?: unknown }).checked_in;
+        if (ci === true || ci === "true") c.checked_in = (c.checked_in ?? 0) + 1;
+        byEvent.set(t.event_id, c);
+      }
+      out.ticketTailor = {
+        totalTickets: tickets.length,
+        ticketFields: tickets[0] ? Object.keys(tickets[0]).sort() : [],
+        sampleTicket: tickets[0]
+          ? Object.fromEntries(
+              Object.entries(tickets[0]).filter(([k]) => !/name|email|phone|address/i.test(k))
+            )
+          : null,
+        events: events.map((e) => ({
+          id: e.id,
+          name: e.name,
+          ticketTypes: (e.ticket_types ?? []).map((t) => ({ id: t.id, name: t.name, pricePence: t.price ?? null })),
+          tickets: byEvent.get(e.id) ?? {},
+        })),
+        ticketsOnOtherEvents: [...byEvent.entries()]
+          .filter(([id]) => !events.some((e) => e.id === id))
+          .map(([id, c]) => ({ eventId: id, tickets: c })),
+      };
+    } catch (err) {
+      out.ticketTailor = { error: String(err) };
+    }
+
+    try {
+      const sites = await tevalisGet("Sites");
+      out.tevalisSites = Array.isArray(sites)
+        ? sites.map((s: Record<string, unknown>) =>
+            Object.fromEntries(Object.entries(s).filter(([k]) => /id|name/i.test(k)))
+          )
+        : sites;
+    } catch (err) {
+      out.tevalisSites = { error: String(err) };
+    }
+
+    try {
+      const vouchers = await tevalisGet("WebVouchers/GetActiveVouchers");
+      const list = Array.isArray(vouchers) ? (vouchers as Array<Record<string, unknown>>) : [];
+      out.tevalisActiveWebVouchers = {
+        count: list.length,
+        totalValue: list.reduce((a, v) => a + Number(v.Value ?? 0), 0),
+        latest: list.slice(-5),
+        raw: Array.isArray(vouchers) ? undefined : vouchers,
+      };
+    } catch (err) {
+      out.tevalisActiveWebVouchers = { error: String(err) };
+    }
+
+    res.json(out);
   })
 );
 

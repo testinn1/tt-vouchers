@@ -59,6 +59,10 @@ export function listIssuedTicketsForEvent(eventId: string): Promise<IssuedTicket
   return listAll<IssuedTicket>("v1/issued_tickets", { event_id: eventId });
 }
 
+export function listAllIssuedTickets(): Promise<IssuedTicket[]> {
+  return listAll<IssuedTicket>("v1/issued_tickets", {});
+}
+
 export function listEvents(): Promise<TtEvent[]> {
   return listAll<TtEvent>("v1/events", {});
 }

@@ -52,6 +52,12 @@ export async function createVoucher(input: CreateVoucherInput): Promise<WebVouch
   return v;
 }
 
+/** Read-only GET, used by the /api/inspect check page. */
+export async function tevalisGet(path: string): Promise<unknown> {
+  const { body } = await requestJson("Tevalis", config.tevalis.baseUrl, path, { method: "GET", headers: headers() });
+  return body;
+}
+
 /** Returns the active voucher with this serial, or null if Tevalis has none. */
 export async function getVoucherBySerial(serial: string): Promise<WebVoucher | null> {
   const qs = new URLSearchParams({ SerialNo: serial });
