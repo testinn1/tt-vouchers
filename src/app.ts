@@ -12,6 +12,17 @@ import { tevalisGet } from "./tevalis.js";
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1); // Railway's proxy, so the lockout counts each visitor
+app.use((_req, res, next) => {
+  res.set({
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Robots-Tag": "noindex, nofollow",
+  });
+  next();
+});
 app.use(express.json());
 
 app.get("/health", (_req, res) => {
@@ -19,14 +30,31 @@ app.get("/health", (_req, res) => {
 });
 
 // One shared password (ADMIN_PASSWORD) via the browser's Basic Auth prompt.
+// 10 wrong passwords from one address locks it out for 15 minutes.
+const LOCK_MS = 15 * 60 * 1000;
+const wrong = new Map<string, number[]>();
+
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization ?? "";
+  const ip = req.ip ?? "";
+  const now = Date.now();
+  const mine = (wrong.get(ip) ?? []).filter((t) => now - t < LOCK_MS);
+  if (mine.length >= 10) {
+    res.status(429).send("Too many wrong passwords. Try again in 15 minutes.");
+    return;
+  }
   const [scheme, encoded] = header.split(" ");
   if (scheme === "Basic" && encoded) {
     const pass = Buffer.from(encoded, "base64").toString().split(":").slice(1).join(":");
     const a = Buffer.from(pass);
     const b = Buffer.from(config.adminPassword());
-    if (a.length === b.length && timingSafeEqual(a, b)) return next();
+    if (a.length === b.length && timingSafeEqual(a, b)) {
+      wrong.delete(ip);
+      return next();
+    }
+    if (wrong.size > 10000) wrong.clear();
+    mine.push(now);
+    wrong.set(ip, mine);
   }
   res.set("WWW-Authenticate", 'Basic realm="Ticket vouchers"').status(401).send("Login required");
 }
